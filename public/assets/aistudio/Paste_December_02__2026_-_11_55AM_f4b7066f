@@ -1,0 +1,487 @@
+=====================================================================
+CAREGRID - COMPLETE PROTOTYPE BUILD
+=====================================================================
+
+READ THIS FIRST
+Build the complete CareGrid web app in this project, in one go.
+Do not give me a plan or a tutorial. Write the code.
+Work in the PRIORITY ORDER in section 17. Finish each priority before
+starting the next. The app must compile and run after every priority.
+If you run out of room, finish the highest-priority parts completely
+instead of making many half-working pages. Never leave a button that does
+nothing. Never claim something works unless you actually built it.
+
+---------------------------------------------------------------------
+1. WHAT CAREGRID IS
+---------------------------------------------------------------------
+Name: CareGrid - Hospital Workforce Management System
+Tagline: "Bringing Every Hospital Team Together."
+Hospital: "CareGrid City Hospital, Bengaluru" (fictional, editable in Settings)
+Assistant: TARA (typed English and Kannada, voice where the browser supports it)
+Purpose: manage employees, departments, shifts, attendance, leave,
+workload and emergency staff replacement.
+It is NOT a patient diagnosis system and NOT a hospital finder.
+Show this text in the login page footer and the About section:
+"Prototype with fictional data."
+Do not use any real hospital name or logo.
+
+---------------------------------------------------------------------
+2. TECH STACK AND DATA RULES
+---------------------------------------------------------------------
+- React + TypeScript + Vite + Tailwind CSS + React Router.
+- Icons: lucide-react. QR display: a QR generator package (e.g. qrcode.react).
+- QR scanning: a real QR decoder package (e.g. html5-qrcode, or jsQR with
+  getUserMedia). Must use the device camera.
+- Data: ALL data goes through ONE service layer in src/services/.
+  Pages and components NEVER read or write storage directly.
+  The service layer currently saves to persistent browser storage
+  (IndexedDB or localStorage) so data survives refresh and navigation.
+  Each service function must look like a future API call
+  (async, returns data or throws a clear error) so it can later be
+  swapped for Supabase without changing any page.
+- Show "Prototype mode: data is stored on this device" in Settings >
+  System status. Never call this storage a real database.
+- Use one global state approach (React Context or Zustand) so every
+  page shows the same data and updates immediately after any change.
+- Time zone: Asia/Kolkata. Store times as ISO timestamps.
+- Environment variables: none required to run. Provide .env.example with
+  VITE_SUPABASE_URL= and VITE_SUPABASE_PUBLISHABLE_KEY= (empty), for later.
+  Never put secret keys in frontend code.
+
+Also create these files for LATER deployment (prepared, NOT connected):
+- supabase/migrations/001_schema.sql : tables for hospitals, departments,
+  staff_profiles, roles, invitations, shifts, shift_assignments,
+  qr_sessions (store token HASH only), attendance_events,
+  attendance_exceptions, leave_requests, workload_assessments,
+  workload_factors, emergency_requests, coverage_candidates,
+  notifications, audit_logs, settings. Add foreign keys, indexes and
+  Row Level Security policies on every table (no "using (true)").
+- supabase/functions/qr-generate and supabase/functions/qr-verify :
+  Edge Function source that does the same token logic as section 8,
+  server-side.
+- README.md : how to run, test accounts, how to later connect Supabase,
+  deploy to Render (build: npm ci && npm run build, publish: dist,
+  rewrite /* to /index.html), and add the Supabase Auth redirect URLs.
+Do not claim these Supabase files are deployed or tested.
+
+---------------------------------------------------------------------
+3. CORE PRINCIPLE: ASSISTANT, NOT AGENT
+---------------------------------------------------------------------
+TARA and the workload engine only READ data, explain and recommend.
+Nothing changes (shift, leave, assignment, attendance, employee record)
+until an authorised person confirms in a confirmation dialog.
+Every recommendation shows its reasons in plain words.
+Workload scores support planning only. They are not medical judgements
+and must never be presented as grounds for discipline.
+
+---------------------------------------------------------------------
+4. ROLES AND PERMISSIONS
+---------------------------------------------------------------------
+Exactly 7 roles (no "Main Admin"):
+Hospital Admin, Duty Manager, Department Head, Doctor, Nurse,
+Allied Medical Staff, Corporate/Operations Staff.
+Staff groups (separate from role): Doctors, Nurses, Allied Medical Staff,
+Corporate/Operations.
+
+Who can do what:
+- Hospital Admin: employees, invitations, departments, settings,
+  kiosk QR, reports, audit log, all attendance. NOT sick-leave reason text.
+- Duty Manager: shifts, attendance and exceptions, leave review,
+  emergency staffing, workload, kiosk QR, reports.
+- Department Head: own department's staff, shifts, attendance, workload,
+  leave review for own department, emergency candidates for own department.
+- Doctor / Nurse / Allied / Corporate: own dashboard, own shifts,
+  own attendance (scan), own leave, notifications, self-review, TARA.
+- Sick-leave reason text: visible ONLY to the employee, the manager
+  handling it, and the relevant Department Head.
+- Patient feedback: Hospital Admin, Duty Manager, Department Head only.
+Protect every route by role. Wrong role = "Unauthorised" page.
+Check permissions inside the service functions too, not only in menus.
+Hide menu items the role cannot use.
+
+---------------------------------------------------------------------
+5. LOGIN AND ACCOUNTS
+---------------------------------------------------------------------
+- Login with email OR employee ID + password. Logout. Session survives refresh.
+- No public sign-up. No role switcher and no demo selector on the login page.
+- Store passwords as salted hashes (PBKDF2 or SHA-256 via crypto.subtle),
+  never plain text.
+- Every seeded employee can log in. Development password for all:
+  CareGrid@2026 (fictional, documented in README only).
+- Main test accounts (employee ID):
+  Hospital Admin ....... CG033 Anil Patil
+  Duty Manager ......... CG017 Pooja Iyer
+  Department Head ...... CG001 Aarav Rao (Emergency)
+  Doctor ............... CG002 Ananya Shetty
+  Nurse ................ CG019 Maya Joshi
+  Allied Medical ....... CG025 Kiran Rao
+  Corporate/Operations . CG035 Rahul Thomas
+  Emails are cgNNN@example.test (e.g. cg019@example.test).
+- Invitations: Hospital Admin creates one (name, email, role, department).
+  It gets a single-use link that expires in 7 days. Opening the link lets
+  the person set a password and activates the account. Show pending,
+  expired, used and revoked states, with Resend and Revoke.
+- Settings: Change password.
+
+---------------------------------------------------------------------
+6. DASHBOARDS (each shows only data the role may see)
+---------------------------------------------------------------------
+- Hospital Admin: total employees, departments, active staff, today's
+  attendance, pending invitations, pending approvals, shift overview,
+  recent audit activity, button "Open Attendance QR".
+- Duty Manager: present / absent today, attendance exceptions waiting,
+  department staffing, today's shifts, pending leave and sick requests
+  (urgent first), emergency requests, fatigue alerts, replacement candidates.
+- Department Head: department headcount, attendance, shifts, availability,
+  workload indicators, notifications.
+- Staff (all other roles): welcome, profile summary, today's shift,
+  upcoming shifts, a big "Scan to Mark Attendance" card, attendance
+  history, leave requests, notifications, TARA shortcut.
+All numbers come from the same stored data and must agree across pages.
+
+---------------------------------------------------------------------
+7. EMPLOYEES, DEPARTMENTS, SHIFTS, LEAVE
+---------------------------------------------------------------------
+EMPLOYEES: directory with search and filters (department, role, staff
+group, status). Add, edit, view profile, deactivate (never hard delete).
+Fields: full name, employee ID, email, phone, role, staff group,
+department, specialty, hospital, employment status, account status.
+Validation with clear messages. Employee ID and email must be unique.
+
+DEPARTMENTS (20): Emergency, Cardiology, Neurology, Orthopaedics,
+General Medicine, Paediatrics, ICU, Radiology, Surgery, Laboratory,
+Pharmacy, Physiotherapy, HR, Finance, IT, Facilities, Front Office,
+Biomedical Engineering, Housekeeping, Security.
+Add, edit, view. Each department page shows its employees, today's
+staffing and today's attendance. Counts come from real employee records.
+
+SHIFTS: create, edit, cancel (department, date, start, end, assigned
+employees); filter by department and date. Employees see upcoming and past
+shifts with details. Before saving, check and explain clearly:
+ 1. overlapping shifts  2. minimum rest between shifts (default 11 h)
+ 3. approved leave  4. role and department eligibility
+ 5. employee active  6. maximum weekly hours (default 48 h)
+If a check fails, show the exact reason and block it. Any shift change
+updates dashboards and sends a notification.
+
+LEAVE AND SICK REPORTING: employee submits leave (dates, reason) or a
+same-day sick report (with an Urgent flag). Managers are notified at once;
+urgent items appear first. The review screen shows the affected shifts and
+the staffing gap in that department, plus ranked replacement candidates
+(with reasons). The manager approves or rejects with a comment and can
+confirm a replacement in the same screen. On confirm: leave status,
+schedule, replacement's shift, dashboards, notifications and audit log all
+update. Approved leave blocks shift assignment and emergency candidate
+lists. Approving leave never silently changes shifts; the schedule only
+changes when the manager confirms a replacement.
+
+---------------------------------------------------------------------
+8. ATTENDANCE: QR SCANNER + GPS (THE MAIN FEATURE)
+---------------------------------------------------------------------
+Attendance is marked by SCANNING a QR code with the camera, with the
+phone's GPS location checked at the same time. Both must pass.
+
+A) KIOSK PAGE  (route /attendance/qr; Hospital Admin and Duty Manager only)
+- Full-screen page showing a large QR code, the hospital name, the
+  attendance point name (e.g. "Main Entrance"), and a countdown ring.
+- A new token is generated every 45 seconds (setting allows 30 to 60).
+- Token: 24+ random characters from crypto.getRandomValues.
+  The QR contains only "CAREGRID:" + token. No role or employee data.
+- Store only a SHA-256 HASH of the token, with: hospital, attendance
+  point, issued time, expiry time, used (true/false).
+- Under the QR show the token in grouped text as a "Backup code" (only
+  for when a camera does not work).
+- When a token is used, expired or replaced, it stops working.
+
+B) EMPLOYEE SCANNER  (route /attendance, all staff)
+- Shows current status ("Checked out" or "Checked in since 08:02"),
+  today's shift, and ONE main button: "Scan to Mark Attendance".
+  Do NOT build separate Check In / Check Out buttons. The system decides
+  automatically: if the employee has an open check-in, the scan is a
+  CHECK-OUT; otherwise it is a CHECK-IN.
+- Tapping the button opens a full-screen SCANNER with these steps shown:
+    Step 1: Location. Ask for location permission now (only now; never
+            track continuously). Read GPS with its accuracy.
+    Step 2: Scan. Open the camera with a live viewfinder frame and read
+            the kiosk QR automatically.
+- If the camera is blocked or unavailable, show a clear message and offer
+  two fallbacks: (a) "Upload a QR screenshot" and decode it, and
+  (b) "Enter backup code". All checks below still apply to both.
+- After scanning, run the verification (below) and show a RESULT screen:
+  employee name, action (Check-in or Check-out), time, hospital and
+  attendance point, then TWO separate status cards:
+    QR status: Passed / Failed (+ reason)
+    GPS status: Passed / Failed (+ reason, distance from hospital,
+                accuracy)
+  and the final attendance status.
+
+C) VERIFICATION (one function, e.g. attendanceService.verifyScan, so it
+   can later move to a server function unchanged):
+ 1. Employee is signed in and active.
+ 2. Token hash exists, is not expired, not used, matches the hospital.
+ 3. GPS is inside the hospital geofence (distance from centre <= radius).
+ 4. GPS accuracy is not worse than the maximum allowed accuracy.
+ 5. Employee has a shift today or within a reasonable window (otherwise
+    mark Pending Review with the reason "No scheduled shift").
+ 6. Decide check-in or check-out from the employee's open record.
+ 7. Mark the token as used and save the attendance record in one step
+    (a token can never be used twice). Prevent two open check-ins.
+ 8. Create an audit entry and a notification.
+Only if QR AND GPS both pass is the record "Verified".
+Never trust values typed by the user as employee, role or hospital.
+
+D) FAILURE AND EXCEPTIONS
+- If QR or GPS fails: do NOT record Verified. Show the exact reason and an
+  "Request Exception" form (reason text). It goes to the manager's queue.
+- Statuses: Verified, Pending Review, Rejected, Failed Verification,
+  Approved by Exception.
+- Attendance Exceptions page (managers): list, approve or reject with a
+  comment and confirmation dialog. Keep the original failed evidence;
+  an approval changes the status to "Approved by Exception", never
+  to "Verified". Employee is notified.
+- Attendance Management table: employee, department, check-in,
+  check-out, GPS status, QR status, status; filters for date,
+  department, status.
+
+E) GEOFENCE SETTINGS (Hospital Admin, in Settings)
+- Hospital centre latitude and longitude, radius in metres (default 150),
+  maximum GPS accuracy in metres (default 50), QR refresh seconds.
+- Button "Use my current location as hospital centre" (uses the
+  browser's location) so the admin can set the exhibition venue quickly.
+- Default centre is a placeholder in Bengaluru; show a yellow banner
+  "Geofence not yet set to your venue" until the admin saves their own.
+- Show the configured centre and radius, and, when location is allowed,
+  whether the current device is inside or outside.
+
+F) TEST TOOLS (Hospital Admin only, Settings, OFF by default)
+- Because many previews block the camera and GPS, add a section "Test
+  tools (prototype only)" with: a switch "Use test location" and a choice
+  "Inside hospital / Outside hospital".
+- When on, show a red banner "TEST LOCATION ACTIVE" on the scanner and
+  result screens, and save the record with gps source = "test location"
+  so reports show it. Never present test results as real GPS.
+- Do not add any other bypass. The QR token checks can never be skipped.
+
+---------------------------------------------------------------------
+9. WORKLOAD EXPOSURE SCORE (planning aid, rules only)
+---------------------------------------------------------------------
+Recalculate whenever data changes or the page loads (do not claim a
+background job). Apply to doctors, nurses and allied staff.
+Default formula (editable by Hospital Admin in Settings, with validation
+and an audit entry; show the formula and weights openly):
+ +10 per consecutive working day beyond 3
+ +8  per night shift in the last 7 days
+ +15 if any 24-hour window has more than 12 working hours
+ +15 per rest gap shorter than 11 hours
+ +2  per weekly hour above 48
+ +5  if overtime is above the department peer average
+Categories: under 30 = Normal, 30 to 59 = Watch, 60 or more = High.
+Show per employee: score, category, factors with their values,
+calculation time and a "Recommend review" note. If data is missing,
+show "Insufficient data" instead of a number.
+When someone becomes High or Watch, notify the Duty Manager and
+Department Head in-app. The manager decides; nothing changes
+automatically.
+
+---------------------------------------------------------------------
+10. EMERGENCY STAFF REPLACEMENT
+---------------------------------------------------------------------
+Manager creates a request: department, required role, required specialty,
+date, time window, reason. The Candidates page lists every possible
+employee with PASS or FAIL for each check:
+ role, specialty, department, same hospital, active, available,
+ no existing shift conflict, not on approved leave, minimum rest
+ respected, weekly hours not exceeded, workload score (lower is better).
+Eligible candidates are ranked best first, each with a plain-language
+reason. Ineligible ones are shown with the exact failed checks.
+The manager picks one and confirms in a dialog. Then: shift schedule
+updates, request becomes Filled, the replacement and the manager get
+notifications, dashboards update, and the audit log records old and new
+assignments. The system only recommends; it never assigns by itself.
+No automatic shift offers in this version.
+
+---------------------------------------------------------------------
+11. NOTIFICATIONS
+---------------------------------------------------------------------
+Tiers: Urgent (same-day sick leave, understaffed department, open
+emergency request), Important (fatigue flag, new shift, shift change,
+leave decision, attendance exception, replacement confirmed, invitation),
+Routine (digest). Bell icon with unread count and a panel, plus a
+Notifications page with history, Mark as read, Mark all as read, and links
+to the related record. Every notification is created by a real event.
+SMS, email and push: show "Not configured" in Settings. Do not pretend
+anything was sent.
+
+---------------------------------------------------------------------
+12. TARA ASSISTANT
+---------------------------------------------------------------------
+A floating button on every page plus a full page (/tara).
+Shows: TARA name, language selector (English / ಕನ್ನಡ), microphone
+button, listening and processing animation, recognised text, typed input,
+answer area, conversation history, error messages.
+- Typed commands are the main path and must work in both languages.
+  Use keyword matching (for Kannada match words like ಹಾಜರಾತಿ, ಡ್ಯೂಟಿ,
+  ಸೂಚನೆ, ವಿಭಾಗ, ನರ್ಸ್, ಸಿಬ್ಬಂದಿ).
+- Voice: use the browser Web Speech API only where supported. Show the
+  microphone as active only if it really works. If Kannada speech
+  recognition is not supported, say so and keep typed input.
+  Spoken replies use speech synthesis where available.
+Commands (English | Kannada) by role:
+ Staff:   "Show my attendance" | ನನ್ನ ಹಾಜರಾತಿ ತೋರಿಸು
+          "When is my next shift?" | ನನ್ನ ಮುಂದಿನ ಡ್ಯೂಟಿ ಯಾವಾಗ?
+          "Read my latest notifications" | ನನ್ನ ಹೊಸ ಸೂಚನೆಗಳನ್ನು ಓದು
+ Manager: "Show today's department attendance" | ಇಂದಿನ ವಿಭಾಗದ ಹಾಜರಾತಿ ತೋರಿಸು
+          "Find an available nurse for the emergency department"
+            | ತುರ್ತು ವಿಭಾಗಕ್ಕೆ ಲಭ್ಯವಿರುವ ನರ್ಸ್ ಹುಡುಕು
+          "Who is at risk of fatigue today?"
+ Admin:   "Show the hospital staffing overview"
+            | ಆಸ್ಪತ್ರೆಯ ಸಿಬ್ಬಂದಿ ಸ್ಥಿತಿಯನ್ನು ತೋರಿಸು
+Rules: answers come ONLY from stored data and must respect the signed-in
+role (never reveal sick-leave reasons or other departments' private data).
+If it cannot answer, say so. TARA never makes changes itself; if an action
+is needed, link to the normal screen where the person confirms it.
+Answer in the language the user selected.
+
+---------------------------------------------------------------------
+13. OTHER MODULES
+---------------------------------------------------------------------
+- Staff self-review: rating 1-5, comments, date, history (own only).
+- Patient feedback: department, rating, comment, date, synthetic data,
+  no patient names or identifying details.
+- Reports with filters and CSV export (from real stored data): daily
+  attendance, department staffing, employee shifts, leave, workload,
+  emergency requests.
+- Audit log page (Hospital Admin): who, what, when, for important actions.
+- Settings: hospital name, geofence, QR refresh, rest and weekly-hour
+  rules, workload formula, integrations status, change password,
+  Reset prototype data (Hospital Admin only, with confirmation).
+- About page with the "Prototype with fictional data" disclosure.
+
+---------------------------------------------------------------------
+14. SEED DATA (fixed, NOT random; the same every reset)
+---------------------------------------------------------------------
+Pre-load so every screen is meaningful at first launch. Make a reset
+function that restores exactly this data without duplicates.
+Employee IDs CG001-CG040, hospital CareGrid City Hospital.
+DOCTORS: CG001 Aarav Rao-Emergency; CG002 Ananya Shetty-Cardiology;
+ CG003 Vihaan Nair-Neurology; CG004 Ishita Menon-Orthopaedics;
+ CG005 Kabir Joshi-General Medicine; CG006 Meera Kulkarni-Paediatrics;
+ CG007 Rohan Iyer-ICU; CG008 Diya Reddy-Radiology; CG009 Arjun Das-Surgery;
+ CG010 Saanvi Patil-Emergency; CG011 Neil Thomas-Cardiology;
+ CG012 Tara Bhat-General Medicine.
+NURSES: CG013 Aditi Rao-Emergency; CG014 Kavya Shetty-Cardiology;
+ CG015 Nisha Menon-ICU; CG016 Riya Nair-Paediatrics; CG017 Pooja Iyer-Surgery;
+ CG018 Sneha Das-General Medicine; CG019 Maya Joshi-Emergency;
+ CG020 Anika Reddy-ICU; CG021 Divya Patil-Neurology; CG022 Neha Bhat-Orthopaedics;
+ CG023 Isha Thomas-Emergency; CG024 Zara Kulkarni-Paediatrics.
+ALLIED: CG025 Kiran Rao-Laboratory; CG026 Leela Shetty-Radiology;
+ CG027 Nikhil Menon-Pharmacy; CG028 Suma Nair-Physiotherapy;
+ CG029 Varun Iyer-Biomedical Engineering; CG030 Ritu Das-Laboratory;
+ CG031 Aman Joshi-Radiology; CG032 Pavan Reddy-Pharmacy.
+CORPORATE/OPERATIONS: CG033 Anil Patil-HR; CG034 Shreya Bhat-Finance;
+ CG035 Rahul Thomas-IT; CG036 Nandini Rao-Facilities;
+ CG037 Gopal Shetty-Front Office; CG038 Farah Menon-Housekeeping;
+ CG039 Suresh Nair-Security; CG040 Latha Iyer-Biomedical Engineering.
+Roles: by staff group, except CG033 = Hospital Admin,
+ CG017 = Duty Manager, CG001 = Department Head (Emergency).
+Specialties: give doctors and nurses a sensible specialty matching their
+department (e.g. Emergency Medicine, Cardiac Care, Critical Care).
+
+SHIFTS (deterministic): Morning 07:00-15:00, Evening 15:00-23:00,
+Night 23:00-07:00. Clinical and allied staff follow a repeating pattern
+based on their ID number (5 days on, 2 off; mix of shift types, nights
+limited). Corporate staff work Mon-Fri 09:00-17:00. Create shifts for
+the past 14 days (with attendance history, mostly Verified) and the
+next 14 days, all using dates relative to "today".
+
+FIXED SCENARIOS (build these exactly and keep everything consistent):
+ 1. CG013 Aditi Rao (Emergency nurse): APPROVED leave tomorrow, with an
+    Emergency morning shift that day left uncovered.
+ 2. An OPEN emergency staffing request: Emergency, Nurse, tomorrow
+    morning, reason "Nurse on approved leave".
+ 3. CG019 Maya Joshi: ELIGIBLE replacement for that request (Emergency
+    nurse, free that day, enough rest, low workload).
+ 4. CG024 Zara Kulkarni: INELIGIBLE (different department and she ends a
+    night shift less than 11 hours before), shown with failed checks.
+ 5. CG002 Ananya Shetty has exactly one scheduled night shift this week.
+ 6. CG015 Nisha Menon: HIGH workload. Give her 6 consecutive working days
+    and 4 night shifts in the last 7 days so the formula gives 62
+    (Consecutive: 3 x 10 = 30; Nights: 4 x 8 = 32). The score must come
+    from calculation, not be hard-coded.
+ 7. CG021 Divya Patil: one Pending Review attendance exception from
+    yesterday (GPS outside geofence) waiting for the manager.
+ 8. CG018 Sneha Das: one pending leave request for manager review.
+ 9. One pending invitation for new.hire@example.test (Nurse, ICU).
+10. A few notifications per role, a few self-reviews, 10+ synthetic
+    patient feedback entries across departments, and 3+ audit entries.
+Mark seeded records as fictional. Past attendance history must never be
+confused with a live scan.
+
+---------------------------------------------------------------------
+15. DESIGN
+---------------------------------------------------------------------
+Premium, clean healthcare-technology look: calm teal/blue palette, white
+cards, clear type (Inter or similar), consistent spacing, sidebar + top
+bar, user menu, notification panel, searchable and filterable tables,
+status badges (colour + text), modals, confirmation dialogs, toasts,
+loading / empty / error states. Subtle animation only. Accessible
+contrast, visible keyboard focus, labelled form fields.
+Fully responsive. The employee scanner and dashboard must be excellent on
+a phone (big touch targets, full-screen scanner). Must look like a real
+commercial product, not a school project.
+
+---------------------------------------------------------------------
+16. PAGES (routes)
+---------------------------------------------------------------------
+/login  /dashboard (shows the right dashboard for the role)
+/employees  /employees/new  /employees/:id  /invitations  /departments
+/departments/:id  /shifts  /attendance  /attendance/qr  /attendance/records
+/attendance/exceptions  /leave  /workload  /emergency
+/emergency/:id/candidates  /notifications  /self-review
+/patient-feedback  /reports  /audit-log  /tara  /settings  /about
+/unauthorized
+Every button, form, filter, dropdown, modal and link must work.
+
+---------------------------------------------------------------------
+17. PRIORITY ORDER (do not skip ahead)
+---------------------------------------------------------------------
+P1  Project setup, service layer, global state, seed data and reset,
+    design system, login, roles, protected routes, sidebar.
+P2  Dashboards, employees, invitations, departments.
+P3  Shifts with all conflict checks, leave and sick reporting,
+    notifications, audit log.
+P4  Attendance: kiosk QR page, camera scanner, GPS check, verification,
+    result screen, exceptions, records table, geofence settings, test tools.
+P5  Workload score, emergency staffing and candidates, TARA (English and
+    Kannada typed, then voice), self-review, patient feedback, reports,
+    CSV export, About, Supabase kit files and README.
+Finish P1-P4 fully before starting P5.
+
+---------------------------------------------------------------------
+18. QUALITY CHECKS (do these before finishing)
+---------------------------------------------------------------------
+- No TypeScript errors, no missing imports, app builds and runs.
+- Log in as each of the 7 roles: correct menu and dashboard; blocked
+  pages show Unauthorised.
+- Data survives page refresh.
+- Try: overlapping shift, shift during approved leave, duplicate
+  employee ID - each must show a clear error.
+- Attendance: kiosk QR refreshes; valid scan = Verified; expired token,
+  reused token, outside geofence and poor accuracy all fail with the right
+  reason; failed scan can request an exception; manager can resolve it.
+- Emergency flow end to end (scenario 2-4), then check the replacement's
+  notification and schedule.
+- TARA answers every command above in English and Kannada from real data.
+- Check the phone-size layout. No console errors.
+Do not say any check passed unless you really ran it. List anything you
+could not test (for example camera or GPS in the preview).
+
+---------------------------------------------------------------------
+19. FINAL REPORT (keep it short)
+---------------------------------------------------------------------
+1. What was built, by priority P1-P5.   2. What is fully working.
+2. What is not finished or not tested.   4. Test accounts and the
+password.   5. How to run and how to try the scanner (open /attendance/qr
+in one tab or screen, scan from /attendance in another or on a phone).
+6. What the Supabase kit contains and the manual steps still needed.
+=====================================================================

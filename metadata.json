@@ -1,0 +1,12 @@
+{
+  "name": "CareGrid - Hospital Workforce Management System",
+  "description": "Bringing Every Hospital Team Together. Prototype hospital workforce, shift, QR+GPS attendance, leave, workload, and emergency replacement system.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation",
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
